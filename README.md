@@ -8,18 +8,18 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)<br/>
 [![Known Vulnerabilities](https://snyk.io/test/github/pnagoorkar/Baubit.Traceability/badge.svg)](https://snyk.io/test/github/pnagoorkar/Baubit.Traceability)
 
-A lightweight .NET library for building robust error handling and result tracing in .NET applications using the FluentResults pattern.
+A lightweight .NET library for building robust error handling and result tracing in .NET applications using union-based `Result` primitives (C# unions).
 
 ## Overview
 
-**Baubit.Traceability** provides a comprehensive set of abstractions and extension methods for working with operation results, errors, and success states. It extends the popular [FluentResults](https://github.com/altmann/FluentResults) library with additional traceability features, making it easier to track, understand, and debug complex operation chains in your applications.
+**Baubit.Traceability** provides a comprehensive set of abstractions and extension methods for working with operation results, errors, and success states. It ships its own dependency-free `Result` and `Result<T>` unions (`Succeeded`/`Failed` cases), making it easier to track, understand, and debug complex operation chains in your applications.
 
 ## Features
 
 - 🎯 **Abstract Base Classes** - Ready-to-use base classes for errors, reasons, and successes
 - 🔍 **Rich Traceability** - Track operation results with metadata and timestamps
 - 🛡️ **Type-Safe Error Handling** - Leverage .NET type system for robust error handling
-- 🔄 **FluentResults Integration** - Seamlessly extends FluentResults with additional functionality
+- 🔄 **Built-in Result Unions** - `Result` and `Result<T>` with no external dependencies
 - 📦 **Zero Configuration** - Works out of the box with sensible defaults
 
 ## Installation
@@ -34,7 +34,6 @@ dotnet add package Baubit.Traceability
 
 ```csharp
 using Baubit.Traceability;
-using FluentResults;
 
 public class UserService
 {
@@ -60,7 +59,7 @@ public class UserService
 using Baubit.Traceability.Errors;
 using Baubit.Traceability.Reasons;
 
-public class UserNotFoundError : AError
+public class UserNotFoundError : Error
 {
     public UserNotFoundError(int userId) 
         : base([], $"User with ID {userId} was not found", new Dictionary<string, object>
@@ -72,7 +71,7 @@ public class UserNotFoundError : AError
     }
 }
 
-public class UserNotFoundReason : AReason
+public class UserNotFoundReason : Reason
 {
     public UserNotFoundReason(int userId) 
         : base($"User {userId} does not exist in the database", new Dictionary<string, object>
@@ -88,7 +87,6 @@ public class UserNotFoundReason : AReason
 
 ```csharp
 using Baubit.Traceability;
-using FluentResults;
 
 // Throw exception on failure
 var result = PerformOperation()
@@ -111,7 +109,7 @@ var disposeResult = disposables.Dispose();
 ```csharp
 using Baubit.Traceability.Successes;
 
-public class DataSavedSuccess : ASuccess
+public class DataSavedSuccess : Success
 {
     public DataSavedSuccess(string entityId) 
         : base($"Data saved successfully for entity {entityId}", new Dictionary<string, object>
@@ -136,21 +134,21 @@ public Result SaveData(Data data)
 
 ### Base Classes
 
-#### `AError`
+#### `Error`
 Abstract base class for custom error types. Provides:
 - `Message` - Error message
 - `Reasons` - List of nested error reasons
 - `Metadata` - Additional context as key-value pairs
 - `CreationTime` - Timestamp when error was created
 
-#### `AReason`
+#### `Reason`
 Abstract base class for custom reason types. Provides:
 - `Message` - Reason description
 - `Metadata` - Additional context as key-value pairs
 - `CreationTime` - Timestamp when reason was created
 
-#### `ASuccess`
-Abstract base class for custom success types. Inherits from `AReason` and implements `ISuccess`.
+#### `Success`
+Abstract base class for custom success types. Inherits from `Reason` and implements `ISuccess`.
 
 ### Extension Methods
 

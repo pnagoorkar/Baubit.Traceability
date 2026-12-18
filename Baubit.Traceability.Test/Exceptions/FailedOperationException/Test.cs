@@ -1,4 +1,3 @@
-﻿using FluentResults;
 
 namespace Baubit.Traceability.Test.Exceptions.FailedOperationException
 {

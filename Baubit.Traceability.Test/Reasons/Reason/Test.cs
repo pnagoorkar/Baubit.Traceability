@@ -1,8 +1,8 @@
-﻿namespace Baubit.Traceability.Test.Reasons.AReason
+﻿namespace Baubit.Traceability.Test.Reasons.Reason
 {
     public class Test
     {
-        private class TestReason : Traceability.Reasons.AReason
+        private class TestReason : Traceability.Reasons.Reason
         {
             public TestReason() : base() { }
 
