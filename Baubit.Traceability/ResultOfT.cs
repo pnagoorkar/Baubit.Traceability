@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Threading.Tasks;
 
 namespace Baubit.Traceability
 {
@@ -27,6 +28,8 @@ namespace Baubit.Traceability
 
         public IReadOnlyList<IError> Errors => ResultFormatter.ErrorsOf(Reasons);
         public IReadOnlyList<ISuccess> Successes => ResultFormatter.SuccessesOf(Reasons);
+
+        public static implicit operator Result<T>(Result result) => result.ToResult<T>();
 
         /// <exception cref="InvalidOperationException">The result is failed.</exception>
         public T Unwrap() => ValueOrDefaultCore(true);
@@ -73,6 +76,26 @@ namespace Baubit.Traceability
             if (IsFailed) return new Failed().With(Reasons);
             var nextResult = next(ValueOrDefault);
             nextResult.Reasons.InsertRange(0, Reasons);
+            return nextResult;
+        }
+
+        public async Task<Result<TNew>> Bind<TNew>(Func<T, Task<Result<TNew>>> next)
+        {
+            if (next == null) throw new ArgumentNullException(nameof(next));
+            if (IsFailed) return new Failed().With(Reasons);
+            var reasons = Reasons;
+            var nextResult = await next(ValueOrDefault).ConfigureAwait(false);
+            nextResult.Reasons.InsertRange(0, reasons);
+            return nextResult;
+        }
+
+        public async Task<Result> Bind(Func<T, Task<Result>> next)
+        {
+            if (next == null) throw new ArgumentNullException(nameof(next));
+            if (IsFailed) return new Failed().With(Reasons);
+            var reasons = Reasons;
+            var nextResult = await next(ValueOrDefault).ConfigureAwait(false);
+            nextResult.Reasons.InsertRange(0, reasons);
             return nextResult;
         }
 

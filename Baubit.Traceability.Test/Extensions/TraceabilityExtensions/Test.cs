@@ -70,6 +70,45 @@ namespace Baubit.Traceability.Test.Extensions.TraceabilityExtensions
         }
 
         [Fact]
+        public void Dispose_DisposesRemainingItemsWhenOneThrows()
+        {
+            // Arrange
+            var disposables = new List<TestDisposable>
+            {
+                new TestDisposable(),
+                new TestDisposable { ThrowOnDispose = true },
+                new TestDisposable()
+            };
+
+            // Act
+            disposables.Dispose();
+
+            // Assert
+            Assert.True(disposables[0].IsDisposed);
+            Assert.True(disposables[2].IsDisposed);
+        }
+
+        [Fact]
+        public void Dispose_ReturnsAnErrorForEveryItemThatThrows()
+        {
+            // Arrange
+            var disposables = new List<TestDisposable>
+            {
+                new TestDisposable { ThrowOnDispose = true },
+                new TestDisposable(),
+                new TestDisposable { ThrowOnDispose = true }
+            };
+
+            // Act
+            var result = disposables.Dispose();
+
+            // Assert
+            Assert.True(result.IsFailed);
+            Assert.Equal(2, result.Errors.Count);
+            Assert.All(result.Errors, e => Assert.IsType<InvalidOperationException>(Assert.IsType<ExceptionalError>(e).Exception));
+        }
+
+        [Fact]
         public void Dispose_HandlesEmptyList()
         {
             // Arrange
@@ -415,6 +454,52 @@ namespace Baubit.Traceability.Test.Extensions.TraceabilityExtensions
             Assert.True(unwrappedResult.IsSuccess);
             var reasons = unwrappedResult.ValueOrDefault;
             Assert.Contains(reasons, r => r.Message == "Inner reason");
+        }
+
+        [Fact]
+        public void UnwrapReasons_IncludesEachNestedReasonOnce()
+        {
+            // Arrange
+            var innerResult = Result.Fail("Inner failure")
+                .WithReason(new TestReason("Inner reason"));
+            var outerResult = Result.Try((Action)(() => innerResult.ThrowIfFailed()));
+
+            // Act
+            var reasons = outerResult.UnwrapReasons().Unwrap();
+
+            // Assert
+            Assert.Equal(new[] { "Inner failure", "Inner reason" }, reasons.Select(r => r.Message));
+        }
+
+        [Fact]
+        public void UnwrapReasons_IncludesEachDeeplyNestedReasonOnce()
+        {
+            // Arrange
+            var innermost = Result.Fail("Innermost failure");
+            var middle = Result.Try((Action)(() => innermost.ThrowIfFailed()))
+                .WithReason(new TestReason("Middle reason"));
+            var outer = Result.Try((Action)(() => middle.ThrowIfFailed()));
+
+            // Act
+            var reasons = outer.UnwrapReasons().Unwrap();
+
+            // Assert
+            Assert.Equal(new[] { "Innermost failure", "Middle reason" }, reasons.Select(r => r.Message));
+        }
+
+        [Fact]
+        public void GetNonErrors_IncludesEachNestedReasonOnce()
+        {
+            // Arrange
+            var innerResult = Result.Fail("Inner failure")
+                .WithReason(new TestReason("Inner reason"));
+            var outerResult = Result.Try((Action)(() => innerResult.ThrowIfFailed()));
+
+            // Act
+            var nonErrors = outerResult.GetNonErrors().Unwrap();
+
+            // Assert
+            Assert.Equal("Inner reason", Assert.Single(nonErrors).Message);
         }
 
         [Fact]

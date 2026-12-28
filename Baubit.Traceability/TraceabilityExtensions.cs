@@ -8,14 +8,17 @@ namespace Baubit.Traceability
 {
     public static class TraceabilityExtensions
     {
+        /// <summary>Disposes every item. Each thrown exception becomes an error of the returned result.</summary>
         public static Result Dispose<TDisposable>(this IList<TDisposable> disposables) where TDisposable : IDisposable
         {
             return Result.Try(() =>
             {
+                var errors = new List<IError>();
                 for (int i = 0; i < disposables.Count; i++)
                 {
-                    disposables[i].Dispose();
+                    errors.AddRange(Result.Try(() => disposables[i].Dispose()).Errors);
                 }
+                return errors.Count == 0 ? Result.Ok() : Result.Fail(errors);
             });
         }
 
@@ -100,7 +103,6 @@ namespace Baubit.Traceability
             {
                 if (reason is ExceptionalError expErr && expErr.Exception is FailedOperationException failedOpExp)
                 {
-                    reasons.AddRange(failedOpExp.Result.Reasons);
                     failedOpExp.Result.UnwrapReasons(reasons);
                 }
                 else

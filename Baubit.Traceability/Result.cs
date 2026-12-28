@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Threading.Tasks;
 
 namespace Baubit.Traceability
 {
@@ -44,6 +45,14 @@ namespace Baubit.Traceability
 
         public static Result<T> Fail<T>(IEnumerable<IError> errors) => new Failed().With(errors);
 
+        public static Result OkIf(bool isSuccess, string errorMessage) => isSuccess ? Ok() : Fail(errorMessage);
+
+        public static Result OkIf(bool isSuccess, IError error) => isSuccess ? Ok() : Fail(error);
+
+        public static Result FailIf(bool isFailure, string errorMessage) => OkIf(!isFailure, errorMessage);
+
+        public static Result FailIf(bool isFailure, IError error) => OkIf(!isFailure, error);
+
         /// <summary>Runs <paramref name="action"/>, converting any thrown exception into an <see cref="ExceptionalError"/>.</summary>
         public static Result Try(Action action, Func<Exception, IError> catchHandler = null)
         {
@@ -71,6 +80,41 @@ namespace Baubit.Traceability
             {
                 return Fail<T>(catchHandler == null ? new ExceptionalError(exception) : catchHandler(exception));
             }
+        }
+
+        /// <summary>Runs <paramref name="func"/> and returns its result, converting any thrown exception into an <see cref="ExceptionalError"/>.</summary>
+        public static Result Try(Func<Result> func, Func<Exception, IError> catchHandler = null)
+        {
+            if (func == null) throw new ArgumentNullException(nameof(func));
+            try
+            {
+                return func();
+            }
+            catch (Exception exception)
+            {
+                return Fail(catchHandler == null ? new ExceptionalError(exception) : catchHandler(exception));
+            }
+        }
+
+        /// <summary>Runs <paramref name="func"/> and returns its result, converting any thrown exception into an <see cref="ExceptionalError"/>.</summary>
+        public static Result<T> Try<T>(Func<Result<T>> func, Func<Exception, IError> catchHandler = null)
+        {
+            if (func == null) throw new ArgumentNullException(nameof(func));
+            try
+            {
+                return func();
+            }
+            catch (Exception exception)
+            {
+                return Fail<T>(catchHandler == null ? new ExceptionalError(exception) : catchHandler(exception));
+            }
+        }
+
+        /// <summary>Converts to a <see cref="Result{T}"/> with the same outcome and reasons. A successful result holds the default value.</summary>
+        public Result<T> ToResult<T>()
+        {
+            Result<T> result = IsSuccess ? Ok(default(T)) : (Result<T>)new Failed();
+            return result.WithReasons(Reasons);
         }
 
         public Result WithReason(IReason reason) => WithReasons(new[] { reason });
@@ -106,6 +150,26 @@ namespace Baubit.Traceability
             if (IsFailed) return new Failed().With(Reasons);
             var nextResult = next();
             nextResult.Reasons.InsertRange(0, Reasons);
+            return nextResult;
+        }
+
+        public async Task<Result> Bind(Func<Task<Result>> next)
+        {
+            if (next == null) throw new ArgumentNullException(nameof(next));
+            if (IsFailed) return this;
+            var reasons = Reasons;
+            var nextResult = await next().ConfigureAwait(false);
+            nextResult.Reasons.InsertRange(0, reasons);
+            return nextResult;
+        }
+
+        public async Task<Result<T>> Bind<T>(Func<Task<Result<T>>> next)
+        {
+            if (next == null) throw new ArgumentNullException(nameof(next));
+            if (IsFailed) return new Failed().With(Reasons);
+            var reasons = Reasons;
+            var nextResult = await next().ConfigureAwait(false);
+            nextResult.Reasons.InsertRange(0, reasons);
             return nextResult;
         }
 
