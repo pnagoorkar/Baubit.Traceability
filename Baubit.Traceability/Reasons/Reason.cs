@@ -1,22 +1,21 @@
-using FluentResults;
 using System;
 using System.Collections.Generic;
 
 namespace Baubit.Traceability.Reasons
 {
-    public abstract class AReason : IReason
+    public abstract class Reason : IReason
     {
         public virtual string Message { get; private set; }
         public DateTime CreationTime { get; private set; } = DateTime.Now;
 
         public Dictionary<string, object> Metadata { get; private set; }
-        protected AReason(string message, Dictionary<string, object> metadata)
+        protected Reason(string message, Dictionary<string, object> metadata)
         {
             Message = message;
             Metadata = metadata;
         }
 
-        protected AReason() : this(string.Empty, new Dictionary<string, object>())
+        protected Reason() : this(string.Empty, new Dictionary<string, object>())
         {
 
         }

@@ -1,10 +1,9 @@
-﻿using FluentResults;
 
-namespace Baubit.Traceability.Test.Errors.AError
+namespace Baubit.Traceability.Test.Errors.Error
 {
     public class Test
     {
-        private class TestError :Traceability.Errors.AError
+        private class TestError :Traceability.Errors.Error
         {
             public TestError() : base() { }
 
@@ -31,7 +30,7 @@ namespace Baubit.Traceability.Test.Errors.AError
         public void ParameterizedConstructor_SetsAllProperties()
         {
             // Arrange
-            var reasons = new List<IError> { new Error("reason1"), new Error("reason2") };
+            var reasons = new List<IError> { new DefaultError("reason1"), new DefaultError("reason2") };
             var message = "Test error message";
             var metadata = new Dictionary<string, object> { { "key1", "value1" }, { "key2", 42 } };
 

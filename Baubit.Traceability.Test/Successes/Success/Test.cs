@@ -1,10 +1,9 @@
-﻿using FluentResults;
 
-namespace Baubit.Traceability.Test.Successes.ASuccess
+namespace Baubit.Traceability.Test.Successes.Success
 {
     public class Test
     {
-        private class TestSuccess : Traceability.Successes.ASuccess
+        private class TestSuccess : Traceability.Successes.Success
         {
             public TestSuccess() : base() { }
 

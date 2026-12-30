@@ -8,263 +8,180 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)<br/>
 [![Known Vulnerabilities](https://snyk.io/test/github/pnagoorkar/Baubit.Traceability/badge.svg)](https://snyk.io/test/github/pnagoorkar/Baubit.Traceability)
 
-A lightweight .NET library for building robust error handling and result tracing in .NET applications using the FluentResults pattern.
+**Failures as values, with the story attached.** `Result` and `Result<T>` are C# unions: an operation either `Succeeded` or `Failed`, and every step can record why.
 
-## Overview
-
-**Baubit.Traceability** provides a comprehensive set of abstractions and extension methods for working with operation results, errors, and success states. It extends the popular [FluentResults](https://github.com/altmann/FluentResults) library with additional traceability features, making it easier to track, understand, and debug complex operation chains in your applications.
-
-## Features
-
-- 🎯 **Abstract Base Classes** - Ready-to-use base classes for errors, reasons, and successes
-- 🔍 **Rich Traceability** - Track operation results with metadata and timestamps
-- 🛡️ **Type-Safe Error Handling** - Leverage .NET type system for robust error handling
-- 🔄 **FluentResults Integration** - Seamlessly extends FluentResults with additional functionality
-- 📦 **Zero Configuration** - Works out of the box with sensible defaults
-
-## Installation
+- Exhaustive `switch`: the compiler knows there are exactly two cases
+- `Bind` chains that stop at the first failure and keep the trail
+- Typed errors with causes, metadata and timestamps
+- Zero dependencies, .NET Standard 2.0
 
 ```bash
 dotnet add package Baubit.Traceability
 ```
 
-## Quick Start
+```csharp
+using Baubit.Traceability;
 
-### Basic Error Handling
+Result<int> ParsePort(string text) =>
+    Result.Try(() => int.Parse(text))
+          .Bind(port => port is > 0 and <= 65535
+              ? Result.Ok(port).WithSuccess(new DefaultSuccess("Port accepted"))
+              : Result.Fail<int>($"Port {port} is out of range"));
+
+string message = ParsePort("70000") switch
+{
+    Succeeded<int> ok => $"Listening on {ok.Value}",
+    Failed failed     => failed.Reasons[0].Message,   // "Port 70000 is out of range"
+};
+```
+
+Pattern matching on the cases needs C# 15: the default for `net11.0`, or `<LangVersion>15</LangVersion>` with the .NET 11 SDK. Everything else (`IsSuccess`, `Unwrap`, `Bind`, ...) works from older C# versions.
+
+## Create
 
 ```csharp
 using Baubit.Traceability;
-using FluentResults;
 
-public class UserService
+int id = 7;
+
+Result ok           = Result.Ok();
+Result<int> number  = Result.Ok(42);
+Result failed       = Result.Fail("Disk is full");             // or an IError, or many
+Result<int> noValue = Result.Fail<int>("Disk is full");
+Result guard        = Result.FailIf(id <= 0, "Id must be positive");
+Result check        = Result.OkIf(id > 0, "Id must be positive");
+Result<int> parsed  = Result.Try(() => int.Parse("abc"));      // exception becomes ExceptionalError
+```
+
+## Read
+
+```csharp
+using Baubit.Traceability;
+
+Result<int> result = Result.Fail<int>("Not found");
+
+bool failed = result.IsFailed;           // also IsSuccess
+int orZero = result.ValueOrDefault;      // 0 when failed
+
+foreach (IError error in result.Errors)  // also Successes, Reasons
+    Console.WriteLine($"{error.CreationTime:O} {error.Message}");
+
+if (result.IsSuccess)
+    Console.WriteLine(result.Unwrap());  // Unwrap() throws InvalidOperationException when failed
+```
+
+## Chain
+
+`Bind` runs the next step only on success and merges the reasons of both steps. It has synchronous and `Task` overloads.
+
+```csharp
+using Baubit.Traceability;
+
+Result<string> receipt = await Validate(5)
+    .Bind(() => Reserve(5))              // Result       -> Result<int>
+    .Bind(orderId => Charge(orderId));   // Result<int>  -> Task<Result<string>>
+
+Console.WriteLine(receipt);
+// Result { IsSuccess = True, Reasons = [Stock reserved, Card charged] }
+
+Result Validate(int quantity) => Result.FailIf(quantity <= 0, "Quantity must be positive");
+
+Result<int> Reserve(int quantity) =>
+    Result.Ok(1001).WithSuccess(new DefaultSuccess("Stock reserved"));
+
+async Task<Result<string>> Charge(int orderId)
 {
-    public Result<User> GetUser(int id)
-    {
-        var result = ValidateUserId(id);
-        
-        if (result.IsFailed)
-        {
-            return result.ToResult<User>()
-                .AddReasonIfFailed(new UserNotFoundReason(id));
-        }
-        
-        var user = FetchUserFromDatabase(id);
-        return Result.Ok(user);
-    }
+    await Task.Yield();
+    return Result.Ok($"R-{orderId}").WithSuccess(new DefaultSuccess("Card charged"));
 }
 ```
 
-### Custom Errors and Reasons
+## Typed errors
+
+Derive from `Error`, `Success` or `Reason` to make outcomes queryable instead of matching strings. `DefaultError`, `DefaultSuccess` and `ExceptionalError` cover the general cases.
 
 ```csharp
+using Baubit.Traceability;
 using Baubit.Traceability.Errors;
-using Baubit.Traceability.Reasons;
+using System.Linq;
 
-public class UserNotFoundError : AError
-{
-    public UserNotFoundError(int userId) 
-        : base([], $"User with ID {userId} was not found", new Dictionary<string, object>
-        {
-            { "UserId", userId },
-            { "Timestamp", DateTime.UtcNow }
-        })
-    {
-    }
-}
+var cause = new DefaultError("Connection refused");
+Result result = Result.Fail(new UserNotFound(7, cause));
 
-public class UserNotFoundReason : AReason
+var notFound = result.Errors.OfType<UserNotFound>().First();
+Console.WriteLine(notFound.Metadata["UserId"]);  // 7
+Console.WriteLine(notFound.Reasons[0].Message);  // Connection refused
+
+public class UserNotFound : Error
 {
-    public UserNotFoundReason(int userId) 
-        : base($"User {userId} does not exist in the database", new Dictionary<string, object>
-        {
-            { "UserId", userId }
-        })
+    public UserNotFound(int userId, IError cause)
+        : base(new List<IError> { cause },
+               $"User {userId} was not found",
+               new Dictionary<string, object> { ["UserId"] = userId })
     {
     }
 }
 ```
 
-### Using Extension Methods
+## Cross exception boundaries
+
+`Try` turns exceptions into failures. `ThrowIfFailed` turns failures into a `FailedOperationException` that carries the result, so no reasons are lost.
 
 ```csharp
 using Baubit.Traceability;
-using FluentResults;
+using Baubit.Traceability.Exceptions;
 
-// Throw exception on failure
-var result = PerformOperation()
-    .ThrowIfFailed();
-
-// Add success markers
-var successResult = Result.Ok(data)
-    .AddSuccessIfPassed(new OperationSuccess("Data loaded successfully"));
-
-// Unwrap nested reasons
-var reasons = complexResult.UnwrapReasons();
-
-// Dispose resources safely
-var disposables = new List<IDisposable> { resource1, resource2 };
-var disposeResult = disposables.Dispose();
-```
-
-### Working with Successes
-
-```csharp
-using Baubit.Traceability.Successes;
-
-public class DataSavedSuccess : ASuccess
-{
-    public DataSavedSuccess(string entityId) 
-        : base($"Data saved successfully for entity {entityId}", new Dictionary<string, object>
-        {
-            { "EntityId", entityId },
-            { "SavedAt", DateTime.UtcNow }
-        })
-    {
-    }
-}
-
-public Result SaveData(Data data)
-{
-    // Save logic...
-    
-    return Result.Ok()
-        .AddSuccessIfPassed(new DataSavedSuccess(data.Id));
-}
-```
-
-## API Reference
-
-### Base Classes
-
-#### `AError`
-Abstract base class for custom error types. Provides:
-- `Message` - Error message
-- `Reasons` - List of nested error reasons
-- `Metadata` - Additional context as key-value pairs
-- `CreationTime` - Timestamp when error was created
-
-#### `AReason`
-Abstract base class for custom reason types. Provides:
-- `Message` - Reason description
-- `Metadata` - Additional context as key-value pairs
-- `CreationTime` - Timestamp when reason was created
-
-#### `ASuccess`
-Abstract base class for custom success types. Inherits from `AReason` and implements `ISuccess`.
-
-### Extension Methods
-
-#### Result Extensions
-
-- **`ThrowIfFailed<TResult>()`** - Throws `FailedOperationException` if result is failed
-- **`ThrowIfFailed<TResult>(Task<TResult>)`** - Async version of ThrowIfFailed
-- **`AddSuccessIfPassed<TResult>(params ISuccess[])`** - Adds success markers when result succeeds
-- **`AddReasonIfFailed(params IReason[])`** - Adds reasons when result fails
-- **`AddErrorIfFailed<TError>(params TError[])`** - Adds errors when result fails
-- **`UnwrapReasons<TResult>()`** - Recursively unwraps all reasons including nested exceptions
-- **`GetNonErrors<TResult>()`** - Returns only non-error reasons
-
-#### Collection Extensions
-
-- **`Dispose<TDisposable>(IList<TDisposable>)`** - Safely disposes a collection of disposable objects
-
-### Exceptions
-
-#### `FailedOperationException`
-Exception thrown by `ThrowIfFailed()` when a result has failed. Contains the original `IResultBase` result.
-
-## Advanced Scenarios
-
-### Nested Error Unwrapping
-
-```csharp
 try
 {
-    var result = PerformComplexOperation()
-        .ThrowIfFailed();
+    Result.Fail("Payment declined").ThrowIfFailed();   // also works on Task<Result>
 }
 catch (FailedOperationException ex)
 {
-    var allReasons = ex.Result.UnwrapReasons();
-    // Process all reasons including those from nested exceptions
+    Console.WriteLine(ex.Result.Errors[0].Message);    // Payment declined
 }
 ```
 
-### Conditional Success Tracking
+## Extensions
 
-```csharp
-var result = Result.Ok(data);
+| Method | Effect |
+|---|---|
+| `ThrowIfFailed()` | Throws on failure, otherwise returns the result |
+| `AddSuccessIfPassed(successes)` | Adds successes if succeeded |
+| `AddReasonIfFailed(reasons)` | Adds reasons if failed |
+| `AddErrorIfFailed(errors)` | Adds errors if failed |
+| `UnwrapReasons()` | Returns reasons, expanding those carried by a caught `FailedOperationException` |
+| `GetNonErrors()` | Same, without the errors |
+| `disposables.Dispose()` | Disposes every item of an `IList<IDisposable>`; each exception becomes an error of the returned result |
 
-if (shouldLogSuccess)
-{
-    result = result.AddSuccessIfPassed(
-        (r, successes) => r.WithSuccesses(successes),
-        new OperationSuccess("Operation completed")
-    );
-}
-```
+## Good to know
 
-### Resource Cleanup
+- **The case decides the outcome, not the reasons.** `Result.Ok().WithError(error)` is still successful. Use `Result.Fail` to fail.
+- **Results are mutable.** `With...` and `Add...` methods change the reasons in place, and copies of a result share them.
+- **`Result` converts implicitly to `Result<T>`.** A successful one holds `default(T)`, so `return Result.Ok();` from a `Result<User>` method is a success with a `null` user.
+- **`default(Result)` is failed** and has no reasons.
 
-```csharp
-var resources = new List<IDisposable> 
-{ 
-    connection, 
-    transaction, 
-    reader 
-};
+## Upgrading from FluentResults-based versions
 
-var cleanupResult = resources.Dispose();
+This is a breaking change.
 
-if (cleanupResult.IsFailed)
-{
-    logger.LogError("Failed to dispose resources", cleanupResult.Errors);
-}
-```
+| Before | Now |
+|---|---|
+| `using FluentResults;` | `using Baubit.Traceability;` |
+| `AError`, `AReason`, `ASuccess` | `Error`, `Reason`, `Success` |
+| `new Error(message)`, `new Success(message)` | `new DefaultError(message)`, `new DefaultSuccess(message)` |
+| `result.Value` | `result.Unwrap()` |
+| `result.Errors.Add(error)` | `result.WithError(error)` |
+| An added error fails the result | The outcome does not change |
+| `Map(f)` | `Bind(x => Result.Ok(f(x)))` |
+| `HasError<T>()` | `Errors.OfType<T>().Any()` |
+| `CausedBy(cause)` | `new DefaultError(message, cause)` |
 
-## Building from Source
-
-```bash
-# Clone the repository
-git clone https://github.com/pnagoorkar/Baubit.Traceability.git
-cd Baubit.Traceability
-
-# Build the solution
-dotnet build
-
-# Run tests
-dotnet test
-
-# Run tests with coverage
-dotnet test --collect:"XPlat Code Coverage"
-```
-
-## Contributing
-
-Contributions are welcome! Please feel free to submit a Pull Request. For major changes, please open an issue first to discuss what you would like to change.
-
-### Development Guidelines
-
-1. Ensure all tests pass before submitting PR
-2. Add tests for new functionality
-3. Maintain 100% code coverage
-4. Follow existing code style and conventions
-5. Update documentation for API changes
-
-## License
-
-This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
+`Merge`, `WithMetadata` and FluentResults logging are not provided.
 
 ## Acknowledgments
 
-See [ACKNOWLEDGEMENT.md](./ACKNOWLEDGEMENT.md) for details on libraries and ideas that support this project.
+[FluentResults](https://github.com/altmann/FluentResults) laid the foundations for the ideas Baubit.Traceability stands on: outcomes as values that carry their errors, successes and reasons. Thank you to [@altmann](https://github.com/altmann) and the contributors.
 
-## Support
+## Feedback
 
-- 📖 [Documentation](https://github.com/pnagoorkar/Baubit.Traceability)
-- 🐛 [Issue Tracker](https://github.com/pnagoorkar/Baubit.Traceability/issues)
-- 💬 [Discussions](https://github.com/pnagoorkar/Baubit.Traceability/discussions)
-
----
-
-**Copyright © 2025 Prashant Nagoorkar**
+[Issues](https://github.com/pnagoorkar/Baubit.Traceability/issues) and pull requests are welcome. [MIT licensed](https://github.com/pnagoorkar/Baubit.Traceability/blob/master/LICENSE).

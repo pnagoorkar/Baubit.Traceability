@@ -148,7 +148,8 @@ jobs:
       # any older system-installed dotnet on the ubuntu-2204 machine image.
       - run: |
           curl -sSL https://dot.net/v1/dotnet-install.sh -o dotnet-install.sh
-          bash dotnet-install.sh --channel 9.0
+          bash dotnet-install.sh --channel 11.0 # C# unions need the .NET 11 SDK
+          bash dotnet-install.sh --channel 9.0 --runtime dotnet # test project targets net9.0
           echo 'export DOTNET_ROOT="$HOME/.dotnet"' >> "$BASH_ENV"
           echo 'export PATH="$HOME/.dotnet:$HOME/.dotnet/tools:$PATH"' >> "$BASH_ENV"
       - run: dotnet --info

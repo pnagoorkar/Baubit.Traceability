@@ -1,18 +1,17 @@
 ﻿using Baubit.Traceability.Exceptions;
 using Baubit.Traceability.Reasons;
 using Baubit.Traceability.Successes;
-using FluentResults;
 
 namespace Baubit.Traceability.Test.Extensions.TraceabilityExtensions
 {
     public class Test
     {
-        private class TestSuccess : ASuccess
+        private class TestSuccess : Success
         {
             public TestSuccess(string message) : base(message, new Dictionary<string, object>()) { }
         }
 
-        private class TestReason : AReason
+        private class TestReason : Reason
         {
             public TestReason(string message) : base(message, new Dictionary<string, object>()) { }
         }
@@ -71,6 +70,45 @@ namespace Baubit.Traceability.Test.Extensions.TraceabilityExtensions
         }
 
         [Fact]
+        public void Dispose_DisposesRemainingItemsWhenOneThrows()
+        {
+            // Arrange
+            var disposables = new List<TestDisposable>
+            {
+                new TestDisposable(),
+                new TestDisposable { ThrowOnDispose = true },
+                new TestDisposable()
+            };
+
+            // Act
+            disposables.Dispose();
+
+            // Assert
+            Assert.True(disposables[0].IsDisposed);
+            Assert.True(disposables[2].IsDisposed);
+        }
+
+        [Fact]
+        public void Dispose_ReturnsAnErrorForEveryItemThatThrows()
+        {
+            // Arrange
+            var disposables = new List<TestDisposable>
+            {
+                new TestDisposable { ThrowOnDispose = true },
+                new TestDisposable(),
+                new TestDisposable { ThrowOnDispose = true }
+            };
+
+            // Act
+            var result = disposables.Dispose();
+
+            // Assert
+            Assert.True(result.IsFailed);
+            Assert.Equal(2, result.Errors.Count);
+            Assert.All(result.Errors, e => Assert.IsType<InvalidOperationException>(Assert.IsType<ExceptionalError>(e).Exception));
+        }
+
+        [Fact]
         public void Dispose_HandlesEmptyList()
         {
             // Arrange
@@ -122,7 +160,7 @@ namespace Baubit.Traceability.Test.Extensions.TraceabilityExtensions
             var returnedResult = result.ThrowIfFailed();
 
             // Assert
-            Assert.Equal(42, returnedResult.Value);
+            Assert.Equal(42, returnedResult.ValueOrDefault);
             Assert.True(returnedResult.IsSuccess);
         }
 
@@ -161,7 +199,7 @@ namespace Baubit.Traceability.Test.Extensions.TraceabilityExtensions
             ISuccess success = new TestSuccess("Operation succeeded");
 
             // Act
-            var modifiedResult = Traceability.TraceabilityExtensions.AddSuccessIfPassed<Result<int>, int>(result, success);
+            var modifiedResult = Traceability.TraceabilityExtensions.AddSuccessIfPassed<int>(result, success);
 
             // Assert
             Assert.True(modifiedResult.IsSuccess);
@@ -176,7 +214,7 @@ namespace Baubit.Traceability.Test.Extensions.TraceabilityExtensions
             ISuccess success = new TestSuccess("Operation succeeded");
 
             // Act
-            var modifiedResult = Traceability.TraceabilityExtensions.AddSuccessIfPassed<Result<int>, int>(result, success);
+            var modifiedResult = Traceability.TraceabilityExtensions.AddSuccessIfPassed<int>(result, success);
 
             // Assert
             Assert.True(modifiedResult.IsFailed);
@@ -213,6 +251,18 @@ namespace Baubit.Traceability.Test.Extensions.TraceabilityExtensions
 
             // Assert
             Assert.False(handlerCalled);
+        }
+
+        [Fact]
+        public void AddSuccessIfPassed_NonGenericResult_AddsSuccessOnlyWhenPassed()
+        {
+            var success = new TestSuccess("Test success");
+
+            var passed = Result.Ok().AddSuccessIfPassed(success);
+            var failed = Result.Fail("Failed").AddSuccessIfPassed(success);
+
+            Assert.Same(success, Assert.Single(passed.Successes));
+            Assert.Empty(failed.Successes);
         }
 
         #endregion
@@ -258,7 +308,7 @@ namespace Baubit.Traceability.Test.Extensions.TraceabilityExtensions
             var reason = new TestReason("Additional reason");
 
             // Act
-            var modifiedResult = result.AddReasonIfFailed<Result<int>, int>(reason);
+            var modifiedResult = result.AddReasonIfFailed<int>(reason);
 
             // Assert
             Assert.True(modifiedResult.IsFailed);
@@ -311,7 +361,7 @@ namespace Baubit.Traceability.Test.Extensions.TraceabilityExtensions
             // Arrange
             var result = Result.Fail("Initial failure");
             var errorCountBefore = result.Errors.Count;
-            var error = new Error("Additional error");
+            var error = new DefaultError("Additional error");
 
             // Act
             var modifiedResult = result.AddErrorIfFailed(error);
@@ -328,7 +378,7 @@ namespace Baubit.Traceability.Test.Extensions.TraceabilityExtensions
         {
             // Arrange
             var result = Result.Ok();
-            var error = new Error("Should not be added");
+            var error = new DefaultError("Should not be added");
             var errorCountBefore = result.Errors.Count;
 
             // Act
@@ -349,7 +399,7 @@ namespace Baubit.Traceability.Test.Extensions.TraceabilityExtensions
             // Arrange
             var result = Result.Fail("Test")
                 .WithReason(new TestReason("Reason 1"))
-                .WithError(new Error("Error 1"))
+                .WithError(new DefaultError("Error 1"))
                 .WithReason(new TestReason("Reason 2"));
 
             // Act
@@ -357,7 +407,7 @@ namespace Baubit.Traceability.Test.Extensions.TraceabilityExtensions
 
             // Assert
             Assert.True(nonErrorsResult.IsSuccess);
-            var nonErrors = nonErrorsResult.Value;
+            var nonErrors = nonErrorsResult.ValueOrDefault;
             Assert.Equal(2, nonErrors.Count);
             Assert.All(nonErrors, r => Assert.IsNotAssignableFrom<IError>(r));
         }
@@ -368,7 +418,7 @@ namespace Baubit.Traceability.Test.Extensions.TraceabilityExtensions
             // Arrange
             var result = Result.Fail("Test")
                 .WithReason(new TestReason("Reason 1"))
-                .WithError(new Error("Error 1"));
+                .WithError(new DefaultError("Error 1"));
             var reasons = new List<IReason>();
 
             // Act
@@ -387,7 +437,7 @@ namespace Baubit.Traceability.Test.Extensions.TraceabilityExtensions
         public void UnwrapReasons_ReturnsAllReasons()
         {
             // Arrange
-            var result = Result.Fail(new Error("Test"))
+            var result = Result.Fail(new DefaultError("Test"))
                 .WithReason(new TestReason("Reason 1"))
                 .WithReason(new TestReason("Reason 2"));
 
@@ -396,7 +446,7 @@ namespace Baubit.Traceability.Test.Extensions.TraceabilityExtensions
 
             // Assert
             Assert.True(unwrappedResult.IsSuccess);
-            Assert.Equal(3, unwrappedResult.Value.Count); // 1 error + 2 reasons
+            Assert.Equal(3, unwrappedResult.ValueOrDefault.Count); // 1 error + 2 reasons
         }
 
         [Fact]
@@ -414,15 +464,61 @@ namespace Baubit.Traceability.Test.Extensions.TraceabilityExtensions
 
             // Assert
             Assert.True(unwrappedResult.IsSuccess);
-            var reasons = unwrappedResult.Value;
+            var reasons = unwrappedResult.ValueOrDefault;
             Assert.Contains(reasons, r => r.Message == "Inner reason");
+        }
+
+        [Fact]
+        public void UnwrapReasons_IncludesEachNestedReasonOnce()
+        {
+            // Arrange
+            var innerResult = Result.Fail("Inner failure")
+                .WithReason(new TestReason("Inner reason"));
+            var outerResult = Result.Try((Action)(() => innerResult.ThrowIfFailed()));
+
+            // Act
+            var reasons = outerResult.UnwrapReasons().Unwrap();
+
+            // Assert
+            Assert.Equal(new[] { "Inner failure", "Inner reason" }, reasons.Select(r => r.Message));
+        }
+
+        [Fact]
+        public void UnwrapReasons_IncludesEachDeeplyNestedReasonOnce()
+        {
+            // Arrange
+            var innermost = Result.Fail("Innermost failure");
+            var middle = Result.Try((Action)(() => innermost.ThrowIfFailed()))
+                .WithReason(new TestReason("Middle reason"));
+            var outer = Result.Try((Action)(() => middle.ThrowIfFailed()));
+
+            // Act
+            var reasons = outer.UnwrapReasons().Unwrap();
+
+            // Assert
+            Assert.Equal(new[] { "Innermost failure", "Middle reason" }, reasons.Select(r => r.Message));
+        }
+
+        [Fact]
+        public void GetNonErrors_IncludesEachNestedReasonOnce()
+        {
+            // Arrange
+            var innerResult = Result.Fail("Inner failure")
+                .WithReason(new TestReason("Inner reason"));
+            var outerResult = Result.Try((Action)(() => innerResult.ThrowIfFailed()));
+
+            // Act
+            var nonErrors = outerResult.GetNonErrors().Unwrap();
+
+            // Assert
+            Assert.Equal("Inner reason", Assert.Single(nonErrors).Message);
         }
 
         [Fact]
         public void UnwrapReasons_WithList_PopulatesListWithUnwrappedReasons()
         {
             // Arrange
-            var result = Result.Fail(new Error("Test"))
+            var result = Result.Fail(new DefaultError("Test"))
                 .WithReason(new TestReason("Reason 1"))
                 .WithReason(new TestReason("Reason 2"));
             var reasons = new List<IReason>();
