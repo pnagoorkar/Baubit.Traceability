@@ -253,6 +253,18 @@ namespace Baubit.Traceability.Test.Extensions.TraceabilityExtensions
             Assert.False(handlerCalled);
         }
 
+        [Fact]
+        public void AddSuccessIfPassed_NonGenericResult_AddsSuccessOnlyWhenPassed()
+        {
+            var success = new TestSuccess("Test success");
+
+            var passed = Result.Ok().AddSuccessIfPassed(success);
+            var failed = Result.Fail("Failed").AddSuccessIfPassed(success);
+
+            Assert.Same(success, Assert.Single(passed.Successes));
+            Assert.Empty(failed.Successes);
+        }
+
         #endregion
 
         #region AddReasonIfFailed Tests
