@@ -1,4 +1,3 @@
-using FluentResults;
 using System;
 
 namespace Baubit.Traceability.Exceptions

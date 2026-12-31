@@ -1,5 +1,4 @@
 using Baubit.Traceability.Exceptions;
-using FluentResults;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -9,14 +8,17 @@ namespace Baubit.Traceability
 {
     public static class TraceabilityExtensions
     {
+        /// <summary>Disposes every item. Each thrown exception becomes an error of the returned result.</summary>
         public static Result Dispose<TDisposable>(this IList<TDisposable> disposables) where TDisposable : IDisposable
         {
             return Result.Try(() =>
             {
+                var errors = new List<IError>();
                 for (int i = 0; i < disposables.Count; i++)
                 {
-                    disposables[i].Dispose();
+                    errors.AddRange(Result.Try(() => disposables[i].Dispose()).Errors);
                 }
+                return errors.Count == 0 ? Result.Ok() : Result.Fail(errors);
             });
         }
 
@@ -31,7 +33,12 @@ namespace Baubit.Traceability
             return (await result.ConfigureAwait(false)).ThrowIfFailed();
         }
 
-        public static TResult AddSuccessIfPassed<TResult, T>(this TResult result, params ISuccess[] successes) where TResult : Result<T>
+        public static Result AddSuccessIfPassed(this Result result, params ISuccess[] successes)
+        {
+            return result.AddSuccessIfPassed((r, s) => r.WithSuccesses(s), successes);
+        }
+
+        public static Result<T> AddSuccessIfPassed<T>(this Result<T> result, params ISuccess[] successes)
         {
             return result.AddSuccessIfPassed((r, s) => r.WithSuccesses(s), successes);
         }
@@ -46,12 +53,12 @@ namespace Baubit.Traceability
 
         public static Result AddReasonIfFailed(this Result result, params IReason[] reasons)
         {
-            return result.AddReasonIfFailed((res, reas) => res.WithReasons(reasons), reasons);
+            return result.AddReasonIfFailed((res, reas) => res.WithReasons(reas), reasons);
         }
 
-        public static TResult AddReasonIfFailed<TResult, T>(this TResult result, params IReason[] reasons) where TResult : Result<T>
+        public static Result<T> AddReasonIfFailed<T>(this Result<T> result, params IReason[] reasons)
         {
-            return result.AddReasonIfFailed((res, reas) => res.WithReasons(reasons), reasons);
+            return result.AddReasonIfFailed((res, reas) => res.WithReasons(reas), reasons);
         }
 
         public static TResult AddReasonIfFailed<TResult>(this TResult result,
@@ -64,7 +71,7 @@ namespace Baubit.Traceability
 
         public static TResult AddErrorIfFailed<TResult, TError>(this TResult result, params TError[] errors) where TResult : IResultBase where TError : IError
         {
-            if (result.IsFailed) result.Errors.AddRange(errors.Cast<IError>());
+            if (result.IsFailed) result.Reasons.AddRange(errors.Cast<IReason>());
             return result;
         }
 
@@ -72,11 +79,13 @@ namespace Baubit.Traceability
         {
             var reasons = new List<IReason>();
             result.GetNonErrors(reasons);
-            return reasons;
+            return Result.Ok(reasons);
         }
         public static TResult GetNonErrors<TResult>(this TResult result, List<IReason> reasons) where TResult : IResultBase
         {
-            result.UnwrapReasons().Bind(unwrapped => Result.Try(() => reasons.AddRange(unwrapped.Where(reas => !typeof(IError).IsAssignableFrom(reas.GetType())).ToList())));
+            var unwrapped = new List<IReason>();
+            result.UnwrapReasons(unwrapped);
+            reasons.AddRange(unwrapped.Where(reas => !(reas is IError)));
             return result;
         }
 
@@ -84,7 +93,7 @@ namespace Baubit.Traceability
         {
             var reasons = new List<IReason>();
             result.UnwrapReasons(reasons);
-            return reasons;
+            return Result.Ok(reasons);
         }
         public static TResult UnwrapReasons<TResult>(this TResult result, List<IReason> reasons) where TResult : IResultBase
         {
@@ -94,7 +103,6 @@ namespace Baubit.Traceability
             {
                 if (reason is ExceptionalError expErr && expErr.Exception is FailedOperationException failedOpExp)
                 {
-                    reasons.AddRange(failedOpExp.Result.Reasons);
                     failedOpExp.Result.UnwrapReasons(reasons);
                 }
                 else
